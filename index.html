@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.2.0/dist/aframe-extras.min.js"></script>
+        <style>
+            #reticle-overlay {
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                pointer-events: none;
+                z-index: 9999;
+                width: 40px;
+                height: 40px;
+            }
+
+            #reticle-overlay circle.bg {
+                fill: none;
+                stroke: rgba(255, 255, 255, 0.4);
+                stroke-width: 2;
+            }
+
+            #reticle-overlay circle.progress {
+                fill: none;
+                stroke: white;
+                stroke-width: 2;
+                stroke-dasharray: 100;
+                stroke-dashoffset: 100;
+                transform: rotate(-90deg);
+                transform-origin: 50% 50%;
+                transition: none;
+            }
+
+            #reticle-overlay circle.dot {
+                fill: white;
+            }
+        </style>
+    </head>
+    <body style="margin:0">
+        <div id="reticle-overlay">
+            <svg viewBox="0 0 40 40" width="40" height="40">
+                <circle class="bg" cx="20" cy="20" r="15"></circle>
+                <circle class="progress" cx="20" cy="20" r="15" id="progressCircle"></circle>
+                <circle class="dot" cx="20" cy="20" r="3"></circle>
+            </svg>
+        </div>
+        <a-scene background="color: #4d89e3">
+            <a-plane position="0 0 0" rotation="-90 0 0" width="20" height="20" color="#59140a"></a-plane>
+            <a-box position="0 1.25 -3" color="#09b3de" class="clickable" animation__click="property: rotation; to: 0 360 0; dur: 1000; startEvents: click"></a-box>
+            <a-text value="Look at the cube" position="0 2.25 -3" aligb="center" color="black" width="6"></a-text>
+
+            <a-entity id="rig" movement-controls="speed: 0.2" position="0 1.6 0">
+                <a-camera id="cam"></a-camera>
+            </a-entity>
+
+            <a-entity laser-controls="hand: right" raycaster="objects: .clickable" line="color: red"></a-entity>
+            <a-entity laser-controls="hand: left"></a-entity>
+        </a-scene>
+        <script>
+            let gazeTarget = null;
+            let gazeStart = null;
+            let gazeTimer = null;
+            let isTouching = false;
+
+            document.addEventListener('touchstart', () => { isTouching = true; });
+            document.addEventListener('touchend', () => { setTimeout(() => { isTouching = true; }, 100) });
+
+            const isMobile = /Mobi|Andoid/i.test(navigator.userAgent);
+
+            const GAZE_TIME = 2000;
+            const CIRCUMFERENCE = 2 * Math.PI * 15;
+
+            document.getElementById("progressCircle").style.strokeDashoffset = CIRCUMFERENCE;
+            document.getElementById("progressCircle").style.strokeDasharray = CIRCUMFERENCE;
+
+            function setProgress(val) {
+                console.log(val);
+                document.getElementById("progressCircle").style.strokeDashoffset = CIRCUMFERENCE * (1 - val);
+            }
+
+            function resetGaze() {
+                clearTimeout(gazeTimer);
+                gazeTarget = null;
+                gazeStart = null;
+                setProgress(0);
+            }
+
+            function triggerAction(el) {
+                const randomColor = '#' + Math.floor(Math.random() * 16777215).toString(16);
+                el.setAttribute('color', randomColor);
+                el.emit('click');
+                resetGaze();
+            }
+
+            document.querySelector('a-scene').addEventListener('loaded', () => {
+                const raycaster = new THREE.Raycaster();
+
+                if (!isMobile) {
+                    document.querySelectorAll('.clickable').forEach(el => {
+                        el.addEventListener('click', () => triggerAction(el));
+                    });
+                }
+            
+                function getClickableObjects() {
+                    const meshes = [];
+                    document.querySelectorAll('.clickable').forEach(el => {
+                        if (el.object3D) el.object3D.traverse(child => { if (child.isMesh) meshes.push(child); });
+                    })
+                    return meshes;
+                }
+
+                function findAFrameElement(mesh) {
+                    let obj = mesh;
+                    while(obj) {
+                        if (obj.el && obj.el.classList && obj.el.classList.contains('clickable')) {
+                            return obj.el;
+                        }
+
+                        obj = obj.parent;
+                    }
+
+                    return null;
+                }
+
+                function tick() {
+                    requestAnimationFrame(tick);
+
+                    if (isMobile && isTouching) {
+                        resetGaze();
+                        return;
+                    }
+
+                    const camera = document.getElementById("cam").getObject3D('camera');
+                    if (!camera) return;
+
+                    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                    const hits = raycaster.intersectObjects(getClickableObjects(), true);
+
+                    if (hits.length > 0) {
+                        const hit = findAFrameElement(hits[0].object);
+                        if (!hit) {
+                            resetGaze();
+                            return;
+                        }
+                    
+                        if (hit != gazeTarget) {
+                            resetGaze();
+                            gazeTarget = hit;
+                            gazeStart = performance.now();
+                            gazeTimer = setTimeout(() => {
+                                if (gazeTarget) triggerAction(gazeTarget);
+                            }, GAZE_TIME);
+                        }
+
+                        if (gazeStart) {
+                            setProgress(Math.min((performance.now() - gazeStart) / GAZE_TIME, 1));
+                        }
+                    } else {
+                        resetGaze();
+                    }
+                }
+
+                tick();
+            });
+        </script>
+    </body>
+</html>
